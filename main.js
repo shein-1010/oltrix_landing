@@ -68,7 +68,7 @@
       });
     });
 
-    /* Support deep links like courses.html#data-science: reveal the card's
+    /* Support deep links like /courses#data-science: reveal the card's
        category so the anchor target is actually visible. */
     var hash = window.location.hash.replace('#', '');
     if (hash) {

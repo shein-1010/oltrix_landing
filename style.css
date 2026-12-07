@@ -682,3 +682,18 @@ hr{ border:0; border-top:1px solid var(--line); margin:2rem 0; }
   .founder-creds{ clear:both; padding-top:4px; }
   .founder-creds li{ font-size:.75rem; padding:4px 10px; }
 }
+
+/* Legal pages */
+.footer-legal{ flex-wrap:wrap; }
+.footer-legal a{ color:inherit; }
+.footer-legal a:hover{ color:var(--blue-700); }
+.legal-body{ max-width:760px; }
+.legal-body h2{ font-size:1.2rem; margin:2rem 0 .5rem; }
+.legal-body h2:first-child{ margin-top:0; }
+.legal-body p{ color:var(--muted); line-height:1.7; }
+.legal-body a{ color:var(--blue-700); }
+
+/* Buy buttons */
+.course-actions{ display:flex; gap:.6rem; flex-wrap:wrap; }
+.buy-note{ font-size:.8125rem; color:var(--muted); margin-top:.75rem; }
+.buy-note a{ color:var(--blue-700); }

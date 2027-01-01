@@ -157,12 +157,13 @@
             '<button type="button" class="btn-icon" data-move-lesson="down" data-id="' + esc(l.id) + '" aria-label="Move lesson down" title="Move down"' + (idx === list.length - 1 ? ' disabled' : '') + '><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>' +
           '</div></td>' +
           '<td><div class="lms-two-line"><strong>' + esc(l.title) + '</strong>' + (snippet ? '<span>' + esc(snippet) + '</span>' : '') + '</div></td>' +
-          '<td>' + lessonVideoBadge(l) + '</td>' +
+          '<td><div class="lms-video-cell">' + lessonVideoBadge(l) +
+            '<button type="button" class="btn btn-ghost btn-sm" data-video-lesson="' + esc(l.id) + '">' + (l.video_uid ? 'Change video' : 'Add video') + '</button>' +
+          '</div></td>' +
           '<td class="lms-nowrap is-muted">' + (Number(l.duration_seconds) > 0 ? esc(LMS.duration(l.duration_seconds)) : '\u2014') + '</td>' +
           '<td><span class="lms-badge ' + (l.is_published ? 'is-success' : 'is-neutral') + '">' + (l.is_published ? 'Published' : 'Draft') + '</span></td>' +
           '<td><div class="lms-table-actions">' +
             '<button type="button" class="btn btn-ghost btn-sm" data-edit-lesson="' + esc(l.id) + '">Edit</button>' +
-            '<button type="button" class="btn btn-ghost btn-sm" data-video-lesson="' + esc(l.id) + '">' + (l.video_uid ? 'Video' : 'Add video') + '</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" data-toggle-lesson="' + esc(l.id) + '">' + (l.is_published ? 'Unpublish' : 'Publish') + '</button>' +
             '<button type="button" class="btn-icon is-danger" data-delete-lesson="' + esc(l.id) + '" title="Delete lesson" aria-label="Delete lesson"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
           '</div></td>' +
@@ -172,10 +173,10 @@
       return head + lessonRows;
     }).join('');
 
-    body.innerHTML = '<div class="lms-table-wrap"><table class="lms-table" style="min-width:980px">' +
+    body.innerHTML = '<div class="lms-table-wrap"><table class="lms-table" style="min-width:720px">' +
       '<thead><tr><th style="width:86px">Order</th><th>Lesson</th><th>Video</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table></div>' +
-      '<p class="lms-form-note" style="margin-top:1rem">Lessons are shown to enrolled students in the order above, inside published chapters only. Attach lesson videos with the \u201cAdd video\u201d button: upload each video to YouTube as Unlisted (embedding allowed), then paste its link or video ID. Videos play only inside the LMS player.</p>';
+      '<p class="lms-form-note" style="margin-top:1rem">Lessons are shown to enrolled students in the order above, inside published chapters only. Attach lesson videos with the \u201cAdd video\u201d button in the Video column: upload each video to YouTube as Unlisted (embedding allowed), then paste its link or video ID. Videos play only inside the LMS player.</p>';
   }
 
   async function loadLessons() {

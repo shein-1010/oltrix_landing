@@ -293,7 +293,8 @@ overlay controls. No YouTube API key or Edge Function secret is needed.
 1. Upload the lesson video to YouTube. Set **Visibility → Unlisted** and leave
    **Embedding allowed** on (YouTube Studio → video → Show more → License and
    distribution). Public videos also work; Private videos never embed.
-2. Attach it: **Admin → Lessons & Videos → Add video** (or **Replace video**).
+2. Attach it: **Admin → Lessons & Videos → Add video** in the **Video** column
+   (the button reads **Change video** once a video is attached).
    Paste any YouTube link (`youtube.com/watch?v=…`, `youtu.be/…`, `/shorts/…`,
    `/live/…`, `/embed/…`) or the 11-character video ID. A thumbnail preview appears
    while typing; saving calls `admin-stream {action: 'attach-video', url}`, which

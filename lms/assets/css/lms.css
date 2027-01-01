@@ -213,6 +213,8 @@
 .lms-table .is-muted{ color:var(--muted); }
 .lms-table .is-mono{ font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:.78rem; color:var(--muted); word-break:break-all; }
 .lms-table-actions{ display:flex; gap:.35rem; align-items:center; flex-wrap:wrap; }
+.lms-video-cell{ display:flex; flex-direction:column; align-items:flex-start; gap:.4rem; }
+.lms-video-cell .btn{ white-space:nowrap; }
 .lms-table-title{ display:flex; align-items:center; gap:.7rem; min-width:0; }
 .lms-thumb-mini{ width:56px; height:34px; border-radius:7px; object-fit:cover; border:1px solid var(--line); background:var(--soft); flex:none; }
 .lms-thumb-mini.is-empty{ display:inline-flex; align-items:center; justify-content:center; color:var(--blue-700); background:linear-gradient(135deg, var(--navy), var(--blue-600)); }

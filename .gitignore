@@ -1,0 +1,20 @@
+﻿# Local secrets (never commit real values)
+.env
+.env.*
+!.env.example
+*.env
+razorpay-keys.env
+
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/
+.branches/
+
+# Node / tooling
+node_modules/
+*.log
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini

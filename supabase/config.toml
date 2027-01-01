@@ -1,0 +1,65 @@
+# Supabase local/dev configuration for the Oltrix Education LMS.
+# Linked project: `supabase link --project-ref <your-project-ref>` then
+# `supabase db push` and `supabase functions deploy`.
+
+project_id = "oltrix-lms"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+
+[studio]
+enabled = true
+port = 54323
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "https://oltrix.in"
+additional_redirect_urls = [
+  "https://oltrix.in/**",
+  "https://www.oltrix.in/**",
+  "http://localhost:5501/**",
+  "http://127.0.0.1:5501/**",
+]
+jwt_expiry = 3600
+enable_signup = true
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+# Every function validates the caller's Supabase access token itself (or, for
+# the webhook, the Razorpay HMAC signature), so the gateway JWT check is off.
+[functions.razorpay-create-order]
+verify_jwt = false
+
+[functions.razorpay-verify-payment]
+verify_jwt = false
+
+[functions.razorpay-webhook]
+verify_jwt = false
+
+[functions.stream-playback]
+verify_jwt = false
+
+[functions.admin-stream]
+verify_jwt = false
+
+[functions.resource-download]
+verify_jwt = false
+
+[functions.certificate-request]
+verify_jwt = false

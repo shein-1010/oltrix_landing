@@ -235,7 +235,7 @@
     } else {
       buyArea = '' +
         '<button class="btn btn-primary" type="button" id="detail-buy" data-buy="' + esc(slug) + '">Buy now \u00b7 ' + esc(LMS.money(course.price_paise)) + '</button>' +
-        '<p class="lms-buy-note">Secure payment via Razorpay (UPI, cards, net banking). You will be asked to sign in or create an account before paying. By buying you agree to our <a href="/terms">Terms</a> and <a href="/refund">Refund policy</a>.</p>';
+        '<p class="lms-buy-note">Secure payment via Razorpay (UPI, cards, net banking). Before paying you will create a free account &ndash; or sign in if you already have one. By buying you agree to our <a href="/terms">Terms</a> and <a href="/refund">Refund policy</a>.</p>';
     }
 
     var priceBlock = course.enrolled

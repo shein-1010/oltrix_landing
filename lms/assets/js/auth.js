@@ -209,6 +209,14 @@
 
     if (await LMS.getSession()) { window.location.replace(nextTarget()); return; }
 
+    // Buyers sent here from "Buy now" see what happens next, with a sign-in
+    // shortcut underneath if they already have an account.
+    if (alertEl && nextTarget().indexOf('buy=') !== -1) {
+      alertEl.innerHTML = alertBox('info',
+        'Create your free account to continue to checkout. Already have an account? ' +
+        '<a href="/login/?next=' + encodeURIComponent(nextTarget()) + '"><strong>Sign in</strong></a>.');
+    }
+
     var name = $('#register-name');
     var email = $('#register-email');
     var password = $('#register-password');

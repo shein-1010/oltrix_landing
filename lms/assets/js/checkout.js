@@ -1,7 +1,9 @@
 /* ============================================================================
    Oltrix Education LMS - Razorpay checkout flow
    ----------------------------------------------------------------------------
-   1. Ensures the student is signed in (redirects to /login?next=...&buy=slug).
+   1. Ensures the student is signed in. Signed-out buyers are sent to the
+      sign-up page first (/register?next=...&buy=slug) - most buyers are new -
+      and can switch to sign in from the link below the form.
    2. Asks the razorpay-create-order edge function for an order. The price is
       read from the database on the server - never from this page.
    3. Opens Razorpay Checkout (UPI, cards, netbanking, wallets).
@@ -29,9 +31,9 @@
     }
   }
 
-  function goLogin(slug) {
+  function goRegister(slug) {
     var next = withBuyParam(slug);
-    window.location.assign('/login?next=' + encodeURIComponent(next));
+    window.location.assign('/register?next=' + encodeURIComponent(next));
   }
 
   function wait(ms) {
@@ -91,7 +93,7 @@
       if (!session) {
         busy = false;
         restore();
-        goLogin(slug);
+        goRegister(slug);
         return;
       }
 
@@ -177,7 +179,7 @@
       busy = false;
       restore();
       if (err && err.code === 'not_authenticated') {
-        goLogin(slug);
+        goRegister(slug);
         return;
       }
       var msg = LMS.messageOf(err);

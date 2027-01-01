@@ -444,8 +444,11 @@ localhost redirect URL.
 
 1. `/courses` shows the Advanced Excel card with thumbnail placeholder, description,
    duration, chapters, ₹99 and **Buy now**.
-2. Buy while signed out → redirected to `/login?next=…`, after login returned to the
-   course page.
+2. Buy while signed out → redirected to `/register?next=…` (sign-up first, with an
+   "Already have an account? Sign in" link underneath). After registering or signing
+   in the buyer is returned to the course page and checkout starts automatically.
+   The home page header shows **Sign in** when signed out and **Dashboard / My courses /
+   Sign out** (plus **Admin** for admins) when signed in.
 3. Register → verification email → link opens `/auth/callback/` → signed in →
    dashboard.
 4. Forgot password → email link → `/reset-password/` → new password → login works.

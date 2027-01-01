@@ -496,10 +496,15 @@
       var user = session && session.user;
       if (slot && user) {
         var admin = await isAdmin(user.id);
+        // LMS pages have no other primary CTA, so "My courses" is the button.
+        // Public marketing pages keep their own "Book a free demo" CTA and get
+        // plain nav links plus Sign out.
+        var onLmsHeader = !!document.querySelector('#lms-header [data-header]');
         slot.innerHTML =
           '<a class="nav-link" href="/dashboard">Dashboard</a>' +
           (admin ? '<a class="nav-link" href="/admin">Admin</a>' : '') +
-          '<a class="btn btn-primary nav-cta" href="/dashboard/courses">My courses</a>';
+          '<a class="' + (onLmsHeader ? 'btn btn-primary nav-cta' : 'nav-link') + '" href="/dashboard/courses">My courses</a>' +
+          '<button type="button" class="nav-link" data-logout>Sign out</button>';
       }
       if (card && user) {
         var name = displayName(user);

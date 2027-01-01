@@ -1075,41 +1075,118 @@
       showChrome();
     }
 
-    function onFsChange() {
-      if (destroyed) return;
-      var fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
-      var on = fsEl === root;
+    var pseudoFullscreen = false;
+
+    function nativeFsElement() {
+      return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement || null;
+    }
+
+    function fsUiOn() {
+      return pseudoFullscreen || nativeFsElement() === root;
+    }
+
+    function applyFsUi() {
+      var on = fsUiOn();
       root.classList.toggle('is-fullscreen', on);
-      if (els.fs) els.fs.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen');
+      document.documentElement.classList.toggle('learn-fs-lock', on);
+      if (els.fs) {
+        els.fs.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen');
+        els.fs.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
       showChrome();
     }
 
-    function toggleFullscreen() {
+    function onFsChange() {
+      if (destroyed) return;
+      // Real fullscreen took over: drop any fallback state.
+      if (nativeFsElement() === root) pseudoFullscreen = false;
+      applyFsUi();
+    }
+
+    // iPhone Safari / Brave (WebKit) do not support the Element Fullscreen API
+    // (only the iPad and desktop browsers do). Fill the viewport with the
+    // player using a fixed-position CSS class and lock page scrolling instead.
+    function enterPseudoFs() {
+      if (destroyed) return;
+      pseudoFullscreen = true;
+      applyFsUi();
+    }
+
+    function exitPseudoFs() {
+      if (!pseudoFullscreen) return false;
+      pseudoFullscreen = false;
+      applyFsUi();
+      return true;
+    }
+
+    function exitNativeFs() {
       var doc = document;
-      var fsEl = doc.fullscreenElement || doc.webkitFullscreenElement || null;
       try {
-        if (fsEl) {
-          if (doc.exitFullscreen) {
-            var exitPromise = doc.exitFullscreen();
-            if (exitPromise && typeof exitPromise.catch === 'function') exitPromise.catch(function () {});
-          } else if (doc.webkitExitFullscreen) {
-            doc.webkitExitFullscreen();
-          }
-        } else if (root.requestFullscreen) {
-          var reqPromise = root.requestFullscreen();
-          if (reqPromise && typeof reqPromise.catch === 'function') reqPromise.catch(function () {});
-        } else if (root.webkitRequestFullscreen) {
-          root.webkitRequestFullscreen();
+        if (doc.exitFullscreen) {
+          var p = doc.exitFullscreen();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        } else if (doc.webkitExitFullscreen) {
+          doc.webkitExitFullscreen();
         }
       } catch (e) { /* ignore */ }
+    }
+
+    function toggleFullscreen() {
+      if (destroyed) return;
+      if (pseudoFullscreen) { exitPseudoFs(); return; }
+      var doc = document;
+      var fsEl = nativeFsElement();
+      if (fsEl) {
+        if (fsEl === root || doc.exitFullscreen || doc.webkitExitFullscreen) exitNativeFs();
+        return;
+      }
+      var canNative = !!(root.requestFullscreen || root.webkitRequestFullscreen) &&
+        !!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled);
+      if (canNative) {
+        var requested = false;
+        try {
+          if (root.requestFullscreen) {
+            requested = true;
+            var req = root.requestFullscreen();
+            if (req && typeof req.catch === 'function') {
+              req.catch(function () { if (!destroyed && nativeFsElement() !== root) enterPseudoFs(); });
+            }
+          } else if (root.webkitRequestFullscreen) {
+            requested = true;
+            root.webkitRequestFullscreen();
+          }
+        } catch (e) { requested = false; }
+        if (requested) {
+          // Some mobile browsers expose requestFullscreen but silently refuse
+          // it. Fall back if real fullscreen has not started shortly after.
+          window.setTimeout(function () {
+            if (destroyed || pseudoFullscreen) return;
+            if (nativeFsElement() === root) return;
+            enterPseudoFs();
+          }, 350);
+          return;
+        }
+      }
+      enterPseudoFs();
+    }
+
+    function onDocKeyDown(e) {
+      if (e.key === 'Escape' && pseudoFullscreen) {
+        e.preventDefault();
+        exitPseudoFs();
+      }
     }
 
     function cleanupPlayer() {
       destroyed = true;
       stopPoll();
       if (idleTimer) { window.clearTimeout(idleTimer); idleTimer = null; }
+      pseudoFullscreen = false;
+      root.classList.remove('is-fullscreen');
+      document.documentElement.classList.remove('learn-fs-lock');
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
+      document.removeEventListener('keydown', onDocKeyDown);
       if (state.videoCleanup === cleanupPlayer) state.videoCleanup = null;
     }
     state.videoCleanup = cleanupPlayer;
@@ -1290,6 +1367,7 @@
 
     document.addEventListener('fullscreenchange', onFsChange);
     document.addEventListener('webkitfullscreenchange', onFsChange);
+    document.addEventListener('keydown', onDocKeyDown);
 
     // ---- load the YouTube IFrame API + create the player ------------------
     var YT = null;

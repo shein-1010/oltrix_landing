@@ -64,6 +64,12 @@
   function renderPaywall(course) {
     var canBuy = course && course.is_published && Number(course.price_paise) > 0;
     var priceText = course ? LMS.money(course.price_paise) : '';
+    var pricePaise = course ? Number(course.price_paise) || 0 : 0;
+    var comparePaise = course ? Number(course.compare_at_price_paise) || 0 : 0;
+    var pctOff = canBuy && comparePaise > pricePaise ? Math.round((1 - pricePaise / comparePaise) * 100) : 0;
+    var offerLine = pctOff
+      ? '<div class="lms-paywall-offer"><s class="lms-price-was">' + esc(LMS.money(comparePaise)) + '</s><span class="lms-price-off">' + pctOff + '% OFF</span></div>'
+      : '';
     var html = '' +
       '<div class="lms-card" style="text-align:center;padding:clamp(1.75rem,4vw,2.75rem)">' +
         '<div class="lms-empty-icon" aria-hidden="true">' +
@@ -74,7 +80,7 @@
         '<p class="lms-muted" style="max-width:48ch;margin:0 auto .5rem">This course is only available to enrolled students. Enrol to unlock every chapter, video lesson and downloadable resource.</p>' +
         '<div id="paywall-msg" style="text-align:left;margin-top:1.1rem"></div>' +
         (canBuy
-          ? '<div style="margin-top:1.25rem"><button type="button" class="btn btn-primary btn-lg" id="paywall-buy" data-paywall-buy="' + esc(course.slug) + '">Buy now \u00b7 ' + esc(priceText) + '</button>' +
+          ? '<div style="margin-top:1.25rem"><button type="button" class="btn btn-primary btn-lg" id="paywall-buy" data-paywall-buy="' + esc(course.slug) + '">Buy now \u00b7 ' + esc(priceText) + '</button>' + offerLine +
             '<p class="lms-form-note" style="margin-top:.85rem">One-time payment. Secure checkout via Razorpay (UPI, cards, netbanking).</p></div>'
           : '<div style="margin-top:1.25rem"><a class="btn btn-ghost" href="/contact/?course=' + encodeURIComponent(course && course.slug || '') + '">Contact us about this course</a></div>') +
         '<div class="btn-row" style="justify-content:center;margin-top:1.25rem">' +

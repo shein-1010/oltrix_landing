@@ -188,6 +188,9 @@
 .lms-price{ display:flex; flex-direction:column; line-height:1.2; }
 .lms-price strong{ font-size:1.3rem; font-weight:750; letter-spacing:-.02em; color:var(--ink); }
 .lms-price small{ font-size:.72rem; color:var(--muted-2); font-weight:550; }
+.lms-price-row{ display:flex; align-items:baseline; gap:.4rem; flex-wrap:wrap; }
+.lms-price-was{ font-size:.86rem; font-weight:550; color:var(--muted-2); text-decoration:line-through; text-decoration-thickness:1.5px; white-space:nowrap; }
+.lms-price-off{ display:inline-block; padding:.14rem .45rem; border-radius:999px; background:#dcfce7; border:1px solid #bbf7d0; color:#166534; font-size:.68rem; font-weight:750; letter-spacing:.02em; line-height:1.2; white-space:nowrap; }
 .lms-course-actions{ display:flex; gap:.45rem; flex-wrap:wrap; align-items:center; }
 .lms-course-body .lms-progress-row{ margin-bottom:.35rem; }
 
@@ -236,6 +239,9 @@
 .lms-buy-price{ display:flex; align-items:baseline; gap:.55rem; flex-wrap:wrap; margin-bottom:.35rem; }
 .lms-buy-price strong{ font-size:2.1rem; font-weight:800; letter-spacing:-.035em; color:var(--ink); line-height:1; }
 .lms-buy-price span{ font-size:.84rem; color:var(--muted); font-weight:550; }
+.lms-buy-price .lms-price-was{ font-size:1.05rem; color:var(--muted-2); font-weight:550; }
+.lms-buy-price .lms-price-off{ font-size:.78rem; color:#166534; font-weight:750; padding:.2rem .6rem; }
+.lms-paywall-offer{ display:flex; align-items:center; justify-content:center; gap:.45rem; margin-top:.75rem; }
 .lms-buy-card .btn{ width:100%; }
 .lms-buy-card .btn + .btn{ margin-top:.6rem; }
 .lms-buy-note{ font-size:.8rem; color:var(--muted); line-height:1.55; margin:.85rem 0 0; }

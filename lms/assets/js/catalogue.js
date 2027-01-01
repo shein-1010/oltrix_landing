@@ -27,6 +27,22 @@
     return Number(paise) > 0 ? LMS.money(paise) : 'Free';
   }
 
+  /** Whole-number discount (0 when there is no higher original price). */
+  function discountPercent(pricePaise, comparePaise) {
+    var price = Number(pricePaise) || 0;
+    var compare = Number(comparePaise) || 0;
+    if (price <= 0 || compare <= price) return 0;
+    return Math.round((1 - price / compare) * 100);
+  }
+
+  /** Struck-through original price + offer badge, e.g. "<s>₹1,999</s> 95% OFF". */
+  function offerHtml(course) {
+    var pct = discountPercent(course.price_paise, course.compare_at_price_paise);
+    if (!pct) return '';
+    return '<s class="lms-price-was">' + esc(LMS.money(course.compare_at_price_paise)) + '</s>' +
+      '<span class="lms-price-off">' + pct + '% OFF</span>';
+  }
+
   function thumbHtml(course) {
     var img = LMS.safeImageUrl(course.thumbnail_url);
     var badge = course.enrolled ? 'Enrolled' : (course.level || '');
@@ -66,7 +82,7 @@
           '<p class="lms-course-desc">' + esc(course.short_description || '') + '</p>' +
           '<div class="lms-course-meta">' + meta + '</div>' +
           '<div class="lms-course-foot">' +
-            '<div class="lms-price"><strong>' + (isFree ? 'Free' : esc(priceLabel(course.price_paise))) + '</strong><small>' + (isFree ? 'Enrolment by Oltrix' : 'One-time payment') + '</small></div>' +
+            '<div class="lms-price"><span class="lms-price-row"><strong>' + (isFree ? 'Free' : esc(priceLabel(course.price_paise))) + '</strong>' + (isFree ? '' : offerHtml(course)) + '</span><small>' + (isFree ? 'Enrolment by Oltrix' : 'One-time payment') + '</small></div>' +
             '<div class="lms-course-actions">' +
               '<a class="btn btn-ghost btn-sm" href="' + href + '">View course</a>' +
               cta +
@@ -240,7 +256,7 @@
 
     var priceBlock = course.enrolled
       ? '<div class="lms-buy-price"><strong>Enrolled</strong><span>You have full access</span></div>'
-      : '<div class="lms-buy-price"><strong>' + esc(priceLabel(course.price_paise)) + '</strong><span>' + (isFree ? '' : 'One-time payment \u00b7 lifetime access') + '</span></div>';
+      : '<div class="lms-buy-price"><strong>' + esc(priceLabel(course.price_paise)) + '</strong>' + (isFree ? '' : offerHtml(course)) + '<span>' + (isFree ? '' : 'One-time payment \u00b7 lifetime access') + '</span></div>';
 
     return '' +
       '<section class="course-detail-head">' +
@@ -363,6 +379,8 @@
   window.LMS_CATALOGUE = {
     cardHtml: cardHtml,
     priceLabel: priceLabel,
+    discountPercent: discountPercent,
+    offerHtml: offerHtml,
     startPurchase: startPurchase,
     thumbHtml: thumbHtml
   };

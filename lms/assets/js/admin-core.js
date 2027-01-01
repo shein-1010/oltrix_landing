@@ -121,7 +121,7 @@
   /* ---- shared course loader ---------------------------------------------- */
   A.fetchCourses = async function () {
     var res = await A.sb().from('courses')
-      .select('id, slug, title, short_description, description, thumbnail_url, price_paise, currency, duration_label, level, is_published, sort_order, created_at')
+      .select('id, slug, title, short_description, description, thumbnail_url, price_paise, compare_at_price_paise, currency, duration_label, level, is_published, sort_order, created_at')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true });
     if (res.error) throw res.error;
@@ -361,6 +361,7 @@
             A.fieldWrap('course-short', 'Short description', A.textarea('course-short', 'short_description', course ? course.short_description : '', 'maxlength="300" rows="2" required placeholder="One or two sentences shown on the course card."'), 'Maximum 300 characters.', true) +
             A.fieldWrap('course-desc', 'Full description', A.textarea('course-desc', 'description', course ? course.description : '', 'rows="6" placeholder="What students will learn, who it is for, and what they get."'), 'Shown on the course page. Leave a blank line between paragraphs.', true) +
             A.fieldWrap('course-price', 'Price (INR)', A.input('course-price', 'price_rupees', 'number', course ? (Number(course.price_paise) / 100) : 99, 'min="1" step="1" required inputmode="numeric"'), 'Enter the full price in rupees, e.g. 99 for \u20B999. Students pay this amount once.') +
+            A.fieldWrap('course-compare-price', 'Original price / MRP (INR)', A.input('course-compare-price', 'compare_price_rupees', 'number', course && course.compare_at_price_paise ? (Number(course.compare_at_price_paise) / 100) : '', 'min="1" step="1" inputmode="numeric" placeholder="Optional"'), 'Optional. If higher than the price, the catalogue shows it struck through with the offer percentage (e.g. 1999 gives \u20B91,999 and 95% OFF beside \u20B999). Leave blank for no offer.') +
             A.fieldWrap('course-level', 'Level',
               '<select class="select" id="course-level" name="level">' +
                 courseLevels().map(function (lv) {
@@ -440,6 +441,21 @@
         LMS.setFieldError(priceInput, 'Price is too large (maximum \u20B910,00,000).'); valid = false;
       } else LMS.setFieldError(priceInput, '');
 
+      var compareInput = form.querySelector('#course-compare-price');
+      var compareRupees = null;
+      if (compareInput && compareInput.value !== '') {
+        compareRupees = Number(compareInput.value);
+        if (!isFinite(compareRupees) || compareRupees <= 0) {
+          LMS.setFieldError(compareInput, 'Enter a valid original price, or leave it blank.'); valid = false;
+        } else if (compareRupees > 1000000) {
+          LMS.setFieldError(compareInput, 'Original price is too large (maximum \u20B910,00,000).'); valid = false;
+        } else if (isFinite(rupees) && compareRupees <= rupees) {
+          LMS.setFieldError(compareInput, 'Original price must be higher than the price to show an offer.'); valid = false;
+        } else LMS.setFieldError(compareInput, '');
+      } else if (compareInput) {
+        LMS.setFieldError(compareInput, '');
+      }
+
       var durationVal = form.querySelector('#course-duration').value.trim();
       if (durationVal.length > 80) { LMS.setFieldError(form.querySelector('#course-duration'), 'Keep the duration label under 80 characters.'); valid = false; }
 
@@ -461,6 +477,7 @@
         short_description: shortVal,
         description: descVal,
         price_paise: Math.round(rupees * 100),
+        compare_at_price_paise: compareRupees === null ? null : Math.round(compareRupees * 100),
         duration_label: durationVal,
         level: form.querySelector('#course-level').value,
         sort_order: sortVal,

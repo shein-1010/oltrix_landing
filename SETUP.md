@@ -357,7 +357,7 @@ overlay controls. No YouTube API key or Edge Function secret is needed.
 | Page | What it does |
 | --- | --- |
 | `/admin/` | Counts (students, enrolments, revenue, published courses), quick lists and links |
-| `/admin/courses/` | Create / edit / publish courses, price in ₹ (stored as paise), level, duration, thumbnail (JPG/PNG/WebP ≤ 3 MB, public bucket), sort order. Delete is blocked if payments exist. |
+| `/admin/courses/` | Create / edit / publish courses, price in ₹ (stored as paise), optional original price / MRP (shown struck through with the offer % when higher, e.g. ₹1,999 → 95% OFF beside ₹99), level, duration, thumbnail (JPG/PNG/WebP ≤ 3 MB, public bucket), sort order. Delete is blocked if payments exist. |
 | `/admin/chapters/` | Chapters per course, add/edit (title, description, **chapter notes** shown on the learning page, **Introduction** flag), publish, move up/down, delete (cascades lessons) |
 | `/admin/lessons/` | Lessons grouped by chapter, add/edit, publish, reorder inside a chapter, delete, and the **video** panel (attach a YouTube link / video ID, thumbnail preview, open on YouTube, remove) |
 | `/admin/materials/` | Upload / replace / rename / download / delete materials for lessons and chapters |

@@ -110,7 +110,8 @@
     { id: 'materials', label: 'Learning Materials', href: '/admin/materials', icon: 'file' },
     { id: 'students', label: 'Students', href: '/admin/students', icon: 'users' },
     { id: 'payments', label: 'Payments', href: '/admin/payments', icon: 'card' },
-    { id: 'certificates', label: 'Certificates', href: '/admin/certificates', icon: 'award' }
+    { id: 'certificates', label: 'Certificates', href: '/admin/certificates', icon: 'award' },
+    { id: 'admins', label: 'Admins', href: '/admin/admins', icon: 'shield' }
   ];
 
   var ICONS = {
@@ -124,6 +125,7 @@
     file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
     users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     award: '<circle cx="12" cy="8" r="6"/><path d="M15.5 13 17 22l-5-3-5 3 1.5-9"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'
   };
 

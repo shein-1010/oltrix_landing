@@ -3,7 +3,7 @@
 Oltrix Learn is the online-course platform added to **oltrix.in**. It is a static,
 GitHub-Pages-compatible frontend (`lms/` + one folder per route) backed by
 **Supabase** (Auth, Postgres + RLS, Storage, Edge Functions), **Razorpay**
-(one-time payments) and **Vimeo** (private lesson videos).
+(one-time payments) and **YouTube** (unlisted lesson videos played inside the LMS player).
 
 Nothing in this repository contains a secret, and there is no build step:
 every page is plain HTML loading classic `<script>` tags.
@@ -14,10 +14,10 @@ every page is plain HTML loading classic `<script>` tags.
 
 | Layer | Where | Notes |
 | --- | --- | --- |
-| Database schema, RPCs, RLS, seed | `supabase/migrations/` | Run in order: `…00100_lms_schema.sql` → `…00200_lms_rls.sql` → `…00300_lms_seed_advanced_excel.sql` → `…00400_lms_excel_course_and_certificates.sql` → `…00500_lms_excel_public_counts.sql` |
+| Database schema, RPCs, RLS, seed | `supabase/migrations/` | Run in order: `…00100_lms_schema.sql` → `…00200_lms_rls.sql` → `…00300_lms_seed_advanced_excel.sql` → `…00400_lms_excel_course_and_certificates.sql` → `…00500_lms_excel_public_counts.sql` → `…00600_lms_youtube_videos.sql` → `…00700_lms_admin_roles_management.sql` |
 | Edge Functions | `supabase/functions/` | `razorpay-create-order`, `razorpay-verify-payment`, `razorpay-webhook`, `stream-playback`, `admin-stream`, `resource-download`, `certificate-request` |
 | Frontend config | `lms/config.js` | Public Supabase URL + anon key only |
-| Frontend code | `lms/assets/js/`, `lms/assets/css/lms.css` | `lms.js`, `layout.js`, `auth.js`, `checkout.js`, `catalogue.js`, `dashboard.js`, `learn.js`, `admin-core.js`, `admin.js`, `admin-certificates.js` |
+| Frontend code | `lms/assets/js/`, `lms/assets/css/lms.css` | `lms.js`, `layout.js`, `auth.js`, `checkout.js`, `catalogue.js`, `dashboard.js`, `learn.js`, `admin-core.js`, `admin.js`, `admin-certificates.js`, `admin-admins.js` |
 | Pages | `login/`, `register/`, `forgot-password/`, `reset-password/`, `auth/callback/`, `course/`, `dashboard/`, `profile/`, `payment-history/`, `learn/`, `admin/` | One `index.html` per route |
 | Existing catalogue page | `courses.html` | New section **Oltrix Learn · Online courses** (`#online-courses`) + header auth slot |
 | Unit tests | `tests/*.test.mjs` | `node --test tests/*.test.mjs` (no dependencies) |
@@ -33,7 +33,7 @@ every page is plain HTML loading classic `<script>` tags.
 | `/dashboard/`, `/dashboard/courses/`, `/dashboard/progress/` | Student dashboard |
 | `/profile/`, `/payment-history/` | Student profile & transactions |
 | `/learn/?course=<slug>&lesson=<id>` | Learning interface. Alias `/learn/advanced-excel/` redirects to `?course=advanced-excel`. |
-| `/admin/` + `/admin/courses/`, `chapters/`, `lessons/`, `materials/`, `students/`, `payments/`, `certificates/` | Admin dashboard (requires a row in `admin_roles`). Course-scoped admin pages honour `?course=<slug>`. |
+| `/admin/` + `/admin/courses/`, `chapters/`, `lessons/`, `materials/`, `students/`, `payments/`, `certificates/`, `admins/` | Admin dashboard (requires a row in `admin_roles`). Course-scoped admin pages honour `?course=<slug>`. |
 
 > **Route note (deviation from the original plan):** the course detail page is
 > `/course/` (singular) reading `?slug=…`, not `/courses/<slug>/`. The repository
@@ -47,10 +47,9 @@ every page is plain HTML loading classic `<script>` tags.
 
 - A [Supabase](https://supabase.com) project (free tier is enough to start).
 - A [Razorpay](https://razorpay.com) account with API keys (test mode first).
-- A [Vimeo](https://vimeo.com) account on a plan that supports **domain-level
-  privacy** (embedding restricted to a domain whitelist) and an API access token
-  with `public`, `private`, `upload`, `edit`, `delete` scopes (optional: Cloudflare
-  R2 only if you store materials there instead of Supabase Storage).
+- A [YouTube](https://www.youtube.com) account to host lesson videos as **Unlisted**
+  videos with embedding allowed (no API key needed). Optional: Cloudflare R2 only
+  if you store materials there instead of Supabase Storage.
 - Optional: [Supabase CLI](https://supabase.com/docs/guides/cli) + Deno for deploying
   from the terminal. Everything can also be done in the Supabase Dashboard.
 - Node 20+ only if you want to run the unit tests.
@@ -90,6 +89,14 @@ Open **SQL Editor** in the Supabase Dashboard and run each file completely, in o
 5. `supabase/migrations/20261231000500_lms_excel_public_counts.sql` — public
    catalogue counts (`get_public_courses`, `get_public_course`) exclude the
    Introduction item, so the card reads **9 chapters · 9 lessons · 8h 45m**.
+6. `supabase/migrations/20261231000600_lms_youtube_videos.sql` — `lessons.video_uid`
+   now stores an 11-character YouTube video ID (`^[A-Za-z0-9_-]{11}$`); any legacy
+   non-YouTube value is cleared first.
+7. `supabase/migrations/20261231000700_lms_admin_roles_management.sql` — admins can
+   list, add and remove administrators from `/admin/admins/`. Adds the
+   `admin_roles` admin policies + grants, a trigger that stops an admin from
+   removing their own access, and bootstraps `shehin287@gmail.com` as an admin if
+   that account exists.
 
 **Practice workbooks:** the `lesson_resources` rows point at the private bucket
 `course-materials` under
@@ -126,6 +133,10 @@ What the schema guarantees:
    ```
 
 4. Sign in at `/login/` — an **Admin** link now appears in the header and `/admin/` opens.
+5. After that, add or remove other administrators from **Admin → Admins**
+   (`/admin/admins/`): enter the email of an account that has already registered.
+   You cannot remove your own access. `shehin287@gmail.com` is seeded automatically
+   by migration `…00700` when that account exists.
 
 ---
 
@@ -171,7 +182,7 @@ window.LMS_CONFIG = {
 ```
 
 Both values are served to every visitor by design. **Never** put the service-role
-key, Razorpay secrets or the Vimeo access token in this file or anywhere else in the repo.
+key, Razorpay secrets or the Resend API key in this file or anywhere else in the repo.
 
 Until these two strings are filled in, every LMS page shows a friendly
 "not connected yet" notice instead of breaking, and the `/courses` catalogue shows
@@ -196,8 +207,6 @@ or set them one by one in **Project Settings → Edge Functions → Secrets** (o
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | all functions | Auto-injected by Supabase Edge Runtime — usually no need to set |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | create-order, verify-payment | Razorpay Dashboard → Account & Settings → API Keys |
 | `RAZORPAY_WEBHOOK_SECRET` | razorpay-webhook | The secret **you type** when creating the webhook |
-| `VIMEO_ACCESS_TOKEN` | admin-stream, stream-playback | Vimeo → App/Integrations → Personal access tokens (scopes: `public`, `private`, `upload`, `edit`, `delete`) |
-| `VIMEO_EMBED_DOMAINS` | admin-stream | Optional. Comma-separated domains allowed to embed lesson videos. Default: `oltrix.in,www.oltrix.in`. Add `localhost` only for local video testing |
 | `CLOUDFLARE_ACCOUNT_ID` | resource-download (R2) | Only if you store materials in Cloudflare R2 (optional) |
 | `CLOUDFLARE_R2_ACCESS_KEY_ID`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_R2_BUCKET` | resource-download | Only for materials stored in R2 (optional) |
 | `RESEND_API_KEY` | certificate-request | Resend API key (verified sending domain). Optional: without it applications are stored + shown in Admin → Certificates but no email is sent (`email_error = 'email_not_configured'`) |
@@ -276,43 +285,47 @@ where status = 'created' and created_at < now() - interval '24 hours';
 
 ---
 
-## 8. Vimeo (lesson videos)
+## 8. YouTube (lesson videos)
 
-1. Create a Vimeo account and confirm your plan supports **domain-level privacy**
-   (embedding restricted to a whitelist of domains). On plans without it the API
-   rejects the privacy lock and the admin video panel shows a clear error.
-2. Create a **personal access token** with the scopes `public`, `private`, `upload`,
-   `edit`, `delete` at <https://vimeo.com/settings/apps> (or via a Vimeo app's
-   OAuth flow) and set `VIMEO_ACCESS_TOKEN` as an Edge Function secret.
-3. Optionally set `VIMEO_EMBED_DOMAINS` (comma-separated). By default lesson videos
-   are embeddable only on `oltrix.in` and `www.oltrix.in`. Add `localhost` while
-   testing videos locally, then remove it in production.
-4. Upload: **Admin → Lessons → Add video**. `admin-stream` creates a Vimeo video
-   (`POST /me/videos`) already locked to **Embed only** (`privacy.view = disable`)
-   with `privacy.embed = whitelist` and the allowed domains, and returns a one-time
-   tus upload link. The browser uploads directly to Vimeo in 20 MiB resumable chunks
-   (max 2 GB; your Vimeo plan's own storage/upload quota also applies), then tells
-   `admin-stream` to attach the Vimeo video ID to the lesson. Processing status is
-   polled until the video is `available`, and the duration is saved automatically.
-5. Playback: `stream-playback` accepts `{lesson_id}`, checks that the signed-in
+Lesson videos live on YouTube and are played **inside the LMS** with the LMS's own
+overlay controls. No YouTube API key or Edge Function secret is needed.
+
+1. Upload the lesson video to YouTube. Set **Visibility → Unlisted** and leave
+   **Embedding allowed** on (YouTube Studio → video → Show more → License and
+   distribution). Public videos also work; Private videos never embed.
+2. Attach it: **Admin → Lessons & Videos → Add video** (or **Replace video**).
+   Paste any YouTube link (`youtube.com/watch?v=…`, `youtu.be/…`, `/shorts/…`,
+   `/live/…`, `/embed/…`) or the 11-character video ID. A thumbnail preview appears
+   while typing; saving calls `admin-stream {action: 'attach-video', url}`, which
+   validates the ID and returns the YouTube summary, then the lesson's `video_uid`
+   is saved. The lesson duration is edited separately in the lesson form.
+3. **Remove video** clears `lessons.video_uid` only — the video stays on YouTube;
+   delete it there if you no longer need it. Deleting a lesson never deletes its
+   YouTube video.
+4. Playback: `stream-playback` accepts `{lesson_id}`, checks that the signed-in
    student **is enrolled** (or is an admin), that the lesson is published and that
    its chapter is **unlocked** (all earlier non-intro chapters completed; intro is
-   always unlocked), then asks Vimeo for the video's player embed URL
-   (`player_embed_url`) and returns
-   `{provider: 'vimeo', video_id, embed_url, duration_seconds}`. A locked chapter
-   returns `403 {code: 'chapter_locked'}`. `learn.js` embeds
-   that URL in an iframe on `player.vimeo.com` and drives it with Vimeo's
-   Player.js API (progress, resume, pause, ended). Because the video is Embed only
-   and domain-restricted on Vimeo, the Vimeo-hosted video cannot be played on
-   vimeo.com or embedded on any other site; the player URL is only handed to
-   enrolled students.
-6. The admin dashboard can also **attach** an existing Vimeo video by numeric ID
-   or link (the video must belong to the token's Vimeo account); attaching
-   re-applies the Embed-only + domain-whitelist lock. **Remove video** detaches it
-   from the lesson and deletes it from Vimeo.
-7. Vimeo processing usually takes a few minutes depending on length/quality. Until
-   `stream-playback` sees `status = available`, students get a “still processing”
-   message.
+   always unlocked), then returns
+   `{provider: 'youtube', video_id, embed_url, duration_seconds}`. A locked chapter
+   returns `403 {code: 'chapter_locked'}`. `learn.js` loads the YouTube IFrame API
+   and creates the player against `https://www.youtube-nocookie.com/embed/<id>`
+   with YouTube controls disabled (`controls=0`, `rel=0`, `fs=0`,
+   `disablekb=1`, `iv_load_policy=3`, `modestbranding=1`, `playsinline=1`,
+   `enablejsapi=1`, `origin=<site>`).
+5. The LMS draws its own controls (play/pause, seek bar, volume/mute, playback
+   speed, fullscreen, keyboard shortcuts) and covers the iframe with a transparent
+   shield (`pointer-events: none` + `tabindex="-1"` on the iframe) so YouTube title
+   links, end-screen cards and Share/More buttons cannot be clicked. Resume
+   position, progress saving every ~5 s, pause flush and auto-complete on ended
+   work as before; `onError` codes 101/150 (embedding disabled) and 100/2
+   (unavailable) show a clear message for the admin to fix.
+6. **Honest limitations:** YouTube has no true domain lock for embeds. Anyone who
+   knows the 11-character ID (for example from browser dev tools or page source,
+   or if the link leaks) or who has the YouTube link can watch the video on
+   YouTube. Unlisted only means “not listed in search/channel”; it is not private.
+   This LMS keeps the ID behind `stream-playback` so casual visitors never receive
+   it, but it cannot guarantee the video never leaves the platform. Do not upload
+   anything to YouTube that must stay strictly confidential.
 
 ---
 
@@ -345,11 +358,12 @@ where status = 'created' and created_at < now() - interval '24 hours';
 | `/admin/` | Counts (students, enrolments, revenue, published courses), quick lists and links |
 | `/admin/courses/` | Create / edit / publish courses, price in ₹ (stored as paise), level, duration, thumbnail (JPG/PNG/WebP ≤ 3 MB, public bucket), sort order. Delete is blocked if payments exist. |
 | `/admin/chapters/` | Chapters per course, add/edit (title, description, **chapter notes** shown on the learning page, **Introduction** flag), publish, move up/down, delete (cascades lessons) |
-| `/admin/lessons/` | Lessons grouped by chapter, add/edit, publish, reorder inside a chapter, delete, and the **video** panel (upload to Vimeo, attach by ID/link, check status, remove) |
+| `/admin/lessons/` | Lessons grouped by chapter, add/edit, publish, reorder inside a chapter, delete, and the **video** panel (attach a YouTube link / video ID, thumbnail preview, open on YouTube, remove) |
 | `/admin/materials/` | Upload / replace / rename / download / delete materials for lessons and chapters |
 | `/admin/students/` | Every registered student with their enrolments and published-lesson progress (Introduction excluded); search & filter, paginate; **Manage** modal to enrol manually (`source = admin`) or revoke access (warns that revoking a Razorpay enrolment does not refund) |
 | `/admin/payments/` | Read-only ledger: totals, search, status and course filters, Razorpay references, verification source (`Checkout return` vs `Webhook`) |
 | `/admin/certificates/` | Certificate applications from students who finished a course: applicant name / email / mobile, course, whether the admin email was sent, search + filters, status changes (`pending` / `processing` / `sent` / `rejected`), internal note and a one-click **Email student** mailto link |
+| `/admin/admins/` | Administrators list with emails / display names, add an admin by the email of an existing registered account, remove another admin (you cannot remove your own access), stats and confirmation dialogs. Backed by admin-only RLS on `admin_roles` + a self-delete guard trigger |
 
 Everything on these pages is additionally protected server-side by RLS; a non-admin
 who opens `/admin/` sees "Administrator access required".
@@ -407,11 +421,12 @@ who opens `/admin/` sees "Administrator access required".
 node --test tests/*.test.mjs
 ```
 
-34 tests cover Razorpay signature + webhook parsing, Vimeo video ID parsing,
-domain-lock payload, embed URL building and status mapping, sequential chapter
-gating (`gating.test.mjs`), certificate validation + admin email HTML
-(`certificates.test.mjs`), file-type rules, R2 SigV4 presigning and the CORS
-allow-list.
+32 tests cover Razorpay signature + webhook parsing, YouTube video ID parsing
+(watch / youtu.be / shorts / live / embed / nocookie links + rejections),
+embed URL building with locked-down player parameters and summary helpers
+(`youtube.test.mjs`), sequential chapter gating (`gating.test.mjs`), certificate
+validation + admin email HTML (`certificates.test.mjs`), file-type rules, R2 SigV4
+presigning and the CORS allow-list.
 
 ### Syntax check
 
@@ -447,9 +462,12 @@ localhost redirect URL.
    `stream-playback` / `resource-download` with curl) is refused.
 10. Admin edits course price/publish/thumbnail; changes appear on `/courses` and
     `/course/`.
-11. Admin creates chapter + lesson, reorders, uploads a video; processing status is
-    polled; the Vimeo video is Embed-only + domain-restricted; student sees and plays
-    the video in the player; Prev/Next works.
+11. Admin uploads a lesson video to YouTube as **Unlisted** with embedding allowed,
+    creates a chapter + lesson, reorders, and attaches the YouTube link/ID in
+    **Admin → Lessons**. Student sees the video inside the LMS player with the LMS
+    controls (YouTube controls/links shielded), resume/save/auto-complete work, and
+    Prev/Next works. A Private or embedding-disabled video shows a clear playback
+    error message.
 12. Admin uploads a PDF/XLSX/DOCX/ZIP material to a lesson and a chapter; student
     downloads it via a signed URL; a file type outside the allow-list or > 25 MB is
     rejected.
@@ -486,11 +504,9 @@ localhost redirect URL.
   the Supabase buckets are not removed by a database cascade. Delete thumbnails and
   materials for removed content from **Storage** in the dashboard (or from Admin →
   Materials first, which removes the stored objects).
-- **Video cleanup**: deleting a lesson from the admin dashboard best-effort deletes its
-  Vimeo video; if that call fails a toast tells you to remove it in Vimeo.
-- **Vimeo plan limits**: upload size/count limits are set by Vimeo (Free/paid plans
-  differ). The dashboard caps a single file at 2 GB, and Vimeo API errors (quota,
-  privacy features) are shown in the video panel.
+- **Video cleanup**: removing a video from a lesson or deleting the lesson only
+  clears `lessons.video_uid`; the video stays on YouTube. Delete it in YouTube Studio
+  if you no longer need it. Unlisted YouTube links are not secret — see §8.
 - **Rate limiting**: `razorpay-create-order` allows 12 order creations per student per
   10 minutes, and reuses an open order created in the last 30 minutes.
 - **Origin allow-list**: Edge Functions only answer browser requests from
@@ -511,14 +527,13 @@ localhost redirect URL.
 | Checkout opens but returns "Payment signature verification failed" | Secret mismatch between `RAZORPAY_KEY_SECRET` and the account whose `RAZORPAY_KEY_ID` you set |
 | Checkout succeeds but access is not granted | Signature failed, payment not captured yet, or Razorpay's payment fetch failed; check the function logs in **Edge Functions → Logs** and the payment row status in Admin → Payments |
 | Webhook returns 401 | `RAZORPAY_WEBHOOK_SECRET` does not match the webhook secret in Razorpay |
-| Video upload fails with `stream_not_configured` | `VIMEO_ACCESS_TOKEN` is not set on the functions |
-| Video upload fails with `vimeo_auth_failed` | The Vimeo access token is wrong/expired — regenerate it with `public private upload edit delete` scopes |
-| Video upload fails with `privacy_failed` or `lock_failed` | Your Vimeo plan does not support domain-level privacy (whitelist), or `VIMEO_EMBED_DOMAINS` contains an invalid domain |
-| Video upload fails with `upload_create_failed` | Vimeo rejected the upload (often the plan's storage/upload quota or unsupported file) — the Vimeo error message is shown in the panel |
-| Video stays "Processing on Vimeo" for a long time | Vimeo is still transcoding; check again later or try an MP4 (H.264 + AAC) |
-| `stream-playback` returns `stream_not_configured` | `VIMEO_ACCESS_TOKEN` not set; redeploy with `supabase functions deploy stream-playback --no-verify-jwt` if code changed |
-| `stream-playback` returns `video_processing` | The Vimeo video has not finished processing yet; wait and retry |
-| Student sees "This video can't be played here" or a blank player | The page domain is not in the video's Vimeo embed whitelist — set `VIMEO_EMBED_DOMAINS` to include `oltrix.in` (and `localhost` for local tests), then re-attach/re-check the video in Admin → Lessons so the lock is re-applied |
+| Attach video fails with `invalid_url` | The pasted text is not a recognised YouTube link (`watch`, `youtu.be`, `shorts`, `live`, `embed`) or 11-character ID |
+| Student sees "The video owner does not allow it to be played on other websites" | The YouTube video has embedding disabled (or is Private) — in YouTube Studio set the video to **Unlisted** (or Public) and keep embedding allowed |
+| Student sees "This video is unavailable" | The attached YouTube ID is wrong, deleted or Private — re-check the link in Admin → Lessons & Videos |
+| Student sees "The video player could not be loaded" | `https://www.youtube.com/iframe_api` was blocked (network/firewall/extension). Allow it and retry |
+| Lesson shows "Video coming soon" although a video was attached | `lessons.video_uid` is empty or fails the 11-character check; re-attach it in Admin → Lessons & Videos |
+| Admin → Admins says "No registered account uses …" | The person must sign up at `/register/` first; then add their account email |
+| Admin → Admins "cannot remove your own administrator access" | Intentional (`prevent_self_admin_delete` trigger + UI guard). Ask another admin to remove you, or delete the row in the SQL Editor |
 | Material download or video playback returns `chapter_locked` | The lesson's chapter is not unlocked yet — the student must complete every earlier chapter (Introduction never blocks) |
 | Certificate application saved but no email to `admin@oltrix.in` | `RESEND_API_KEY` is not set (row shows `email_not_configured` in Admin → Certificates) or Resend rejected the send (see `email_error`); verify the sending domain / `CERTIFICATE_FROM_EMAIL` |
 | Certificate form does not appear | Shown only after every non-intro chapter is complete; check all 9 chapters have `completed = true` |

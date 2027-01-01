@@ -10,7 +10,7 @@
    NEVER put any of these in this file or anywhere in the public repository:
      - Supabase service_role key
      - Razorpay Key Secret or Webhook Secret
-     - Vimeo access token
+     - Resend API key (certificate emails)
      - Cloudflare R2 secret access key (optional materials storage)
    Those live only in Supabase Edge Function secrets (see SETUP.md).
    ========================================================================== */

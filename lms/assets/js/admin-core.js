@@ -22,7 +22,8 @@
     'admin-materials': 'materials',
     'admin-students': 'students',
     'admin-payments': 'payments',
-    'admin-certificates': 'certificates'
+    'admin-certificates': 'certificates',
+    'admin-admins': 'admins'
   };
 
   /* ---- tiny helpers ------------------------------------------------------- */
@@ -290,9 +291,10 @@
       '<div class="btn-row">' +
         '<a class="btn btn-primary" href="/admin/courses/">+ New course</a>' +
         '<a class="btn btn-ghost" href="/admin/chapters/">Add a chapter</a>' +
-        '<a class="btn btn-ghost" href="/admin/lessons/">Upload a lesson video</a>' +
+        '<a class="btn btn-ghost" href="/admin/lessons/">Attach a lesson video</a>' +
         '<a class="btn btn-ghost" href="/admin/materials/">Upload a material</a>' +
         '<a class="btn btn-ghost" href="/admin/students/">Enrol a student</a>' +
+        '<a class="btn btn-ghost" href="/admin/admins/">Manage admins</a>' +
       '</div>' +
       '</div>';
 

@@ -1,12 +1,12 @@
 // POST /functions/v1/stream-playback  { lesson_id }
-// Verifies the student's enrolment, then returns a Vimeo player embed URL for
-// the lesson video. Videos live on Vimeo as "Embed only" (hidden on vimeo.com)
-// and are restricted to the Oltrix domains (domain-level privacy), so the
-// hosted video cannot be played on Vimeo or embedded on any other site. The
-// video id is only ever handed to signed-in, enrolled students.
+// Verifies the student's enrolment (or admin role) and sequential chapter
+// unlocking, then returns the YouTube video ID + embed URL for the lesson.
+// Lesson videos live on YouTube as Unlisted (or Public) with embedding allowed;
+// the ID is only ever handed to signed-in, enrolled students. Playback happens
+// inside the LMS's own overlay player (learn.js), not on youtube.com.
 import { jsonResponse, preflight, errorResponse, isOriginAllowed } from '../_shared/http.ts';
-import { allowedOrigins, serviceClient, getAuthUser, readJson, env } from '../_shared/supabase.ts';
-import { VIMEO_API_BASE, buildVimeoEmbedUrl, parseVimeoVideoId } from '../_shared/vimeo.ts';
+import { allowedOrigins, serviceClient, getAuthUser, readJson } from '../_shared/supabase.ts';
+import { buildYouTubeEmbedUrl, parseYouTubeId } from '../_shared/youtube.ts';
 import { isChapterUnlockedForUser } from '../_shared/gating.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -94,62 +94,17 @@ Deno.serve(async (req: Request) => {
   if (!lesson.video_uid) {
     return errorResponse(req, origins, 404, 'no_video', 'This lesson does not have a video yet.');
   }
-  const videoId = parseVimeoVideoId(lesson.video_uid);
+  const videoId = parseYouTubeId(lesson.video_uid);
   if (!videoId) {
     return errorResponse(req, origins, 404, 'no_video', 'This lesson does not have a video yet.');
   }
 
-  const token = env('VIMEO_ACCESS_TOKEN');
-  if (!token) {
-    return errorResponse(req, origins, 500, 'stream_not_configured', 'Video streaming is not configured yet.');
-  }
-
-  // 3. Ask Vimeo for the player embed URL (keeps the `h=` hash when present)
-  //    and make sure the video has finished processing.
-  let vimeoRes: Response;
-  let video: any = null;
-  try {
-    vimeoRes = await fetch(
-      `${VIMEO_API_BASE}/videos/${videoId}?fields=uri,status,duration,privacy,player_embed_url,link`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.vimeo.*+json;version=3.4',
-        },
-      },
-    );
-    video = await vimeoRes.json().catch(() => null);
-  } catch (e) {
-    console.error('vimeo video lookup error', String(e));
-    return errorResponse(req, origins, 502, 'lookup_failed', 'Could not prepare the video. Please try again.');
-  }
-
-  if (vimeoRes.status === 404) {
-    return errorResponse(req, origins, 404, 'video_not_found', 'This lesson video is not available yet.');
-  }
-  if (!vimeoRes.ok || !video?.uri) {
-    console.error('vimeo video lookup failed', vimeoRes.status, JSON.stringify(video ?? {}).slice(0, 400));
-    return errorResponse(req, origins, 502, 'lookup_failed', 'Could not prepare the video. Please try again.');
-  }
-  if (String(video.status || '').toLowerCase() !== 'available') {
-    return errorResponse(req, origins, 409, 'video_processing', 'This video is still being processed. Please try again in a few minutes.');
-  }
-
-  let embedUrl = '';
-  try {
-    embedUrl = buildVimeoEmbedUrl(videoId, typeof video.player_embed_url === 'string' ? video.player_embed_url : null);
-  } catch (e) {
-    console.error('vimeo embed url error', String(e));
-    return errorResponse(req, origins, 500, 'embed_failed', 'Could not prepare the video. Please try again.');
-  }
-
-  const duration =
-    Number(lesson.duration_seconds) > 0
-      ? Math.round(Number(lesson.duration_seconds))
-      : Math.max(0, Math.round(Number(video.duration) || 0));
+  const requestedOrigin = req.headers.get('origin') || '';
+  const embedUrl = buildYouTubeEmbedUrl(videoId, requestedOrigin || null);
+  const duration = Number(lesson.duration_seconds) > 0 ? Math.round(Number(lesson.duration_seconds)) : 0;
 
   return jsonResponse(req, origins, {
-    provider: 'vimeo',
+    provider: 'youtube',
     video_id: videoId,
     embed_url: embedUrl,
     duration_seconds: duration,

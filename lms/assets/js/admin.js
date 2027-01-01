@@ -68,15 +68,36 @@
   var lsCurrent = null;
   var lsChapters = [];
   var lsLessons = [];
-  var MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024; // 2 GiB - matches admin-stream
-  var VIDEO_EXT_RE = /\.(mp4|m4v|mov|webm|mkv|avi|mpe?g|3gp)$/i;
+  var YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
-  /** Accept a numeric Vimeo video ID or a pasted Vimeo link. */
-  function parseVimeoIdInput(value) {
+  /** Accept a YouTube link (watch, youtu.be, shorts, live, embed) or an 11-char ID. */
+  function parseYouTubeInput(value) {
     var raw = String(value || '').trim();
-    if (/^\d{1,15}$/.test(raw)) return raw;
-    var m = raw.match(/^https?:\/\/(?:www\.|player\.)?vimeo\.com\/(?:(?:manage\/)?videos?\/)?(\d{1,15})(?:[/?#].*)?$/i);
-    return m ? m[1] : null;
+    if (!raw) return null;
+    if (YT_ID_RE.test(raw)) return raw;
+    raw = raw.replace(/^[<"'\s]+|[>"'\s]+$/g, '');
+    if (/^(?:www\.|m\.|music\.|gaming\.)?youtu(?:be\.com|\.be)\//i.test(raw)) raw = 'https://' + raw;
+    var url;
+    try { url = new URL(raw); } catch (e) { return null; }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    var host = url.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '').replace(/^music\./, '').replace(/^gaming\./, '');
+    if (host === 'youtu.be') {
+      var shortId = url.pathname.split('/').filter(Boolean)[0] || '';
+      return YT_ID_RE.test(shortId) ? shortId : null;
+    }
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      var v = url.searchParams.get('v');
+      if (v && YT_ID_RE.test(v)) return v;
+      var parts = url.pathname.split('/').filter(Boolean);
+      if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].indexOf(parts[0].toLowerCase()) !== -1 && YT_ID_RE.test(parts[1])) {
+        return parts[1];
+      }
+    }
+    return null;
+  }
+
+  function youTubeThumb(id) {
+    return 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg';
   }
 
   function lessonsOfChapter(chapterId) {
@@ -93,8 +114,8 @@
 
   function lessonVideoBadge(lesson) {
     if (lesson.video_uid) {
-      return '<span class="lms-badge is-success">Attached</span>' +
-        '<div class="lms-small is-mono" style="margin-top:.25rem">' + esc(String(lesson.video_uid).slice(0, 10)) + '\u2026</div>';
+      return '<span class="lms-badge is-success">YouTube</span>' +
+        '<div class="lms-small is-mono" style="margin-top:.25rem">' + esc(String(lesson.video_uid)) + '</div>';
     }
     return '<span class="lms-badge is-neutral">No video</span>';
   }
@@ -154,7 +175,7 @@
     body.innerHTML = '<div class="lms-table-wrap"><table class="lms-table" style="min-width:980px">' +
       '<thead><tr><th style="width:86px">Order</th><th>Lesson</th><th>Video</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table></div>' +
-      '<p class="lms-form-note" style="margin-top:1rem">Lessons are shown to enrolled students in the order above, inside published chapters only. Upload videos with the \u201cAdd video\u201d button - they are stored privately on Cloudflare Stream and played with short-lived signed links.</p>';
+      '<p class="lms-form-note" style="margin-top:1rem">Lessons are shown to enrolled students in the order above, inside published chapters only. Attach lesson videos with the \u201cAdd video\u201d button: upload each video to YouTube as Unlisted (embedding allowed), then paste its link or video ID. Videos play only inside the LMS player.</p>';
   }
 
   async function loadLessons() {
@@ -256,443 +277,142 @@
     });
   }
 
-  /* ---- Vimeo upload (tus, resumable) -------------------------------------- */
-  async function tusHead(uploadUrl) {
-    try {
-      var res = await fetch(uploadUrl, { method: 'HEAD', headers: { 'Tus-Resumable': '1.0.0' } });
-      if (!res.ok) return null;
-      var v = parseInt(res.headers.get('Upload-Offset') || '', 10);
-      return isFinite(v) && v >= 0 ? v : null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  async function tusUpload(uploadUrl, file, chunkSize, onProgress) {
-    var offset = 0;
-    var total = file.size;
-    var size = Math.max(5 * 1024 * 1024, Number(chunkSize) || 20 * 1024 * 1024);
-    var failures = 0;
-
-    while (offset < total) {
-      var end = Math.min(offset + size, total);
-      var res = null;
-      try {
-        res = await fetch(uploadUrl, {
-          method: 'PATCH',
-          headers: {
-            'Tus-Resumable': '1.0.0',
-            'Upload-Offset': String(offset),
-            'Content-Type': 'application/offset+octet-stream'
-          },
-          body: file.slice(offset, end)
-        });
-      } catch (networkErr) {
-        res = null;
-      }
-
-      if (res && (res.status === 204 || res.ok)) {
-        var next = parseInt(res.headers.get('Upload-Offset') || '', 10);
-        offset = isFinite(next) && next > offset ? Math.min(next, total) : end;
-        failures = 0;
-        if (onProgress) onProgress(offset, total);
-        continue;
-      }
-
-      if (res && res.status === 409) {
-        // Our offset is stale - ask Vimeo where to continue from.
-        var serverOffset = await tusHead(uploadUrl);
-        if (serverOffset != null && serverOffset !== offset) {
-          offset = Math.min(serverOffset, total);
-          failures = 0;
-          if (onProgress) onProgress(offset, total);
-          continue;
-        }
-      }
-
-      var permanent = res && res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 409 && res.status !== 429;
-      var detail = '';
-      if (res) {
-        try {
-          var text = await res.text();
-          if (text) detail = ' (' + text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) + ')';
-        } catch (e) { /* ignore */ }
-      }
-      if (permanent) {
-        throw new Error('The video upload was rejected by Vimeo (HTTP ' + res.status + ')' + detail + '.');
-      }
-      failures++;
-      if (failures > 6) {
-        throw new Error((res ? 'The upload was interrupted (HTTP ' + res.status + ')' : 'The connection was lost during the upload') + '. Your progress up to the last chunk is kept by Vimeo \u2013 try again.');
-      }
-      await A.wait(Math.min(1500 * failures, 6000));
-      var resumeAt = await tusHead(uploadUrl);
-      if (resumeAt != null) {
-        offset = Math.min(resumeAt, total);
-        if (onProgress) onProgress(offset, total);
-      }
-    }
-  }
-
+  /* ---- YouTube lesson video ------------------------------------------------ */
   function openVideoModal(lesson) {
-    var videoUid = lesson.video_uid || null;
-    var uploading = false;
-    var pollTimer = null;
-    var pollGen = 0;
-    var lastInfo = null;
+    var videoId = lesson.video_uid || null;
+    var attachBusy = false;
 
     var modal = LMS.openModal({
-      title: 'Lesson video',
+      title: 'Lesson video (YouTube)',
       bodyHtml:
         '<p class="lms-modal-text" style="margin-top:0"><strong>' + esc(lesson.title) + '</strong></p>' +
         '<div data-video-alert></div>' +
-        '<div data-video-box>' + A.loading('Checking the video\u2026') + '</div>' +
+        '<div data-video-box></div>' +
         '<div class="lms-form-section" style="margin-top:1.25rem">' +
-          '<h3 style="font-size:1rem;margin:0 0 .55rem">Upload a new video</h3>' +
-          '<p class="lms-form-note" style="margin:0 0 .6rem">MP4, MOV, WebM, MKV or AVI, up to 2 GB (subject to your Vimeo plan). Uploads go directly to Vimeo in 20 MB chunks and can take a few minutes on slower connections.</p>' +
-          '<div style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">' +
-            '<input class="input" type="file" id="video-file" accept="video/*,.mp4,.m4v,.mov,.webm,.mkv,.avi" style="flex:1 1 240px;padding:.45rem .5rem">' +
-            '<button type="button" class="btn btn-primary" data-upload-video>Upload &amp; attach</button>' +
+          '<h3 style="font-size:1rem;margin:0 0 .45rem">' + (videoId ? 'Replace with another YouTube video' : 'Attach a YouTube video') + '</h3>' +
+          '<p class="lms-form-note" style="margin:0 0 .6rem">Upload the lesson to YouTube as <strong>Unlisted</strong> (Visibility \u2192 Unlisted) and keep <strong>embedding allowed</strong>. Paste the video link or its 11-character ID below. Students watch it only inside the LMS player; the video stays on YouTube, so anyone with the link or ID can still open it there.</p>' +
+          '<div class="lms-video-attach-row">' +
+            '<input class="input" id="video-url" placeholder="https://youtu.be/XXXXXXXXXXX or video ID" style="flex:1 1 240px" autocomplete="off" spellcheck="false">' +
+            '<button type="button" class="btn btn-primary" data-attach-video>' + (videoId ? 'Replace video' : 'Attach video') + '</button>' +
           '</div>' +
-          '<div class="lms-upload-bar lms-hidden" data-upload-bar><span></span></div>' +
-          '<p class="lms-upload-status" data-upload-status></p>' +
-        '</div>' +
-        '<details style="margin-top:1.1rem;border-top:1px solid var(--line);padding-top:.9rem">' +
-          '<summary style="cursor:pointer;font-size:.875rem;font-weight:600;color:var(--ink)">Attach a video that is already on Vimeo</summary>' +
-          '<div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.65rem">' +
-            '<input class="input" id="video-existing-uid" placeholder="Vimeo video ID or link" style="flex:1 1 220px" autocomplete="off" spellcheck="false">' +
-            '<button type="button" class="btn btn-ghost" data-attach-existing>Attach</button>' +
-          '</div>' +
-          '<p class="lms-form-note" style="margin-top:.5rem">When attached, the video is switched to Vimeo\u2019s \u201cEmbed only\u201d mode and restricted to the Oltrix domains, so it cannot be played on vimeo.com or embedded on any other site. The Vimeo account must own the video.</p>' +
-        '</details>'
+          '<div class="lms-hidden" data-video-preview style="margin-top:.75rem"></div>' +
+        '</div>'
     });
 
     var box = modal.el.querySelector('[data-video-box]');
     var alertBox = modal.el.querySelector('[data-video-alert]');
-    var fileInput = modal.el.querySelector('#video-file');
-    var uploadBtn = modal.el.querySelector('[data-upload-video]');
-    var bar = modal.el.querySelector('[data-upload-bar]');
-    var barFill = bar.querySelector('span');
-    var statusEl = modal.el.querySelector('[data-upload-status]');
-    var existingUidInput = modal.el.querySelector('#video-existing-uid');
-    var attachExistingBtn = modal.el.querySelector('[data-attach-existing]');
+    var urlInput = modal.el.querySelector('#video-url');
+    var attachBtn = modal.el.querySelector('[data-attach-video]');
+    var preview = modal.el.querySelector('[data-video-preview]');
 
     function showAlert(type, message) { alertBox.innerHTML = message ? LMS.alertHtml(type, message) : ''; }
-    function setUploadStatus(text) { statusEl.textContent = text || ''; }
-    function setProgress(sent, total, text) {
-      var pct = total > 0 ? Math.max(0, Math.min(100, Math.round((sent / total) * 100))) : 0;
-      bar.classList.remove('lms-hidden');
-      barFill.style.width = pct + '%';
-      if (text !== undefined) statusEl.textContent = text;
-      return pct;
-    }
 
-    function stopPoll() {
-      pollGen++;
-      if (pollTimer) { window.clearTimeout(pollTimer); pollTimer = null; }
-    }
-
-    function stateText(info) {
-      if (!info) return 'Checking\u2026';
-      if (info.ready) return 'Ready to play';
-      if (info.state === 'error') return 'Processing failed';
-      if (info.state === 'uploading') return 'Uploading to Vimeo\u2026';
-      if (info.state === 'processing') return 'Processing on Vimeo\u2026';
-      return info.state ? String(info.state) : 'Just uploaded\u2026';
-    }
-
-    function renderBox(info) {
-      if (!videoUid) {
+    function renderBox() {
+      if (!videoId) {
         box.innerHTML = '<div class="lms-video-preview">' +
-          '<div class="lms-two-line"><strong>No video attached</strong><span>Students see a \u201cVideo coming soon\u201d placeholder until you add one.</span></div>' +
+          '<div class="lms-two-line"><strong>No video attached</strong><span>Students see a \u201cVideo coming soon\u201d placeholder until you attach a YouTube video.</span></div>' +
           '</div>';
         return;
       }
-      if (!info) {
-        box.innerHTML = A.loading('Checking the video\u2026');
-        return;
-      }
-      var thumb = LMS.safeImageUrl(info.thumbnail_url);
-      var stateLabel = stateText(info);
-      var tone = info.ready ? 'is-success' : (info.state === 'error' ? 'is-danger' : 'is-warn');
-      var sub = [];
-      if (info.ready) sub.push('Duration ' + (Number(info.duration_seconds) > 0 ? LMS.duration(info.duration_seconds) : 'unknown'));
-      sub.push(info.locked ? 'Embed-only \u00b7 domain-restricted' : 'Privacy lock not applied yet');
-      if (info.state === 'error' && info.error) sub.push(info.error);
-
       box.innerHTML = '<div class="lms-video-preview">' +
-          (thumb ? '<img src="' + esc(thumb) + '" alt="" onerror="this.remove()">' : '') +
+          '<img src="' + esc(youTubeThumb(videoId)) + '" alt="" onerror="this.remove()">' +
           '<div class="lms-two-line">' +
-            '<strong>Video attached <span class="lms-badge ' + tone + '" style="margin-left:.35rem">' + stateLabel + '</span></strong>' +
-            '<span>' + esc(sub.join(' \u00b7 ')) + '</span>' +
-            '<span class="is-mono" style="word-break:break-all">' + esc(videoUid) + '</span>' +
+            '<strong>YouTube video attached <span class="lms-badge is-success" style="margin-left:.35rem">Ready to play</span></strong>' +
+            '<span>Plays only inside the LMS player \u00b7 Unlisted YouTube</span>' +
+            '<span class="is-mono" style="word-break:break-all">' + esc(videoId) + '</span>' +
           '</div>' +
         '</div>' +
         '<div class="btn-row" style="margin-top:.65rem">' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-check-status>Check status</button>' +
+          '<a class="btn btn-ghost btn-sm" href="https://www.youtube.com/watch?v=' + encodeURIComponent(videoId) + '" target="_blank" rel="noopener noreferrer">Open on YouTube</a>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-remove-video style="color:#b91c1c">Remove video</button>' +
         '</div>';
     }
 
-    async function syncDuration(info) {
-      if (!info || !(Number(info.duration_seconds) > 0)) return;
-      var d = Math.max(0, Math.min(86400, Math.round(Number(info.duration_seconds))));
-      if (d === Number(lesson.duration_seconds)) return;
-      var upd = await sb().from('lessons').update({ duration_seconds: d }).eq('id', lesson.id);
-      if (!upd.error) {
-        lesson.duration_seconds = d;
-        loadLessons();
-      }
-    }
-
-    function finishReady(info) {
-      setUploadStatus('Video is ready to play.');
-      syncDuration(info);
-    }
-
-    function startPoll(uid) {
-      stopPoll();
-      var gen = pollGen;
-      var tries = 0;
-      function schedule(ms) {
-        pollTimer = window.setTimeout(tick, ms);
-      }
-      async function tick() {
-        if (gen !== pollGen) return;
-        if (!modal.el.isConnected) return; // modal closed - stop polling
-        tries++;
-        var info = null;
-        try {
-          info = await LMS.callFn('admin-stream', { action: 'video-status', uid: uid });
-        } catch (err) {
-          if (gen !== pollGen || !modal.el.isConnected) return;
-          if (tries >= 4) {
-            showAlert('warn', 'Still waiting for Vimeo: ' + LMS.messageOf(err) + ' You can close this window and press \u201cCheck status\u201d later.');
-            return;
-          }
-          schedule(6000);
-          return;
-        }
-        if (gen !== pollGen || !modal.el.isConnected) return;
-        lastInfo = info;
-        renderBox(info);
-        if (info.ready) {
-          showAlert('', '');
-          finishReady(info);
-          return;
-        }
-        if (info.state === 'error') {
-          showAlert('error', 'Vimeo could not process this video' + (info.error ? ': ' + info.error : '.') + ' Try uploading it again, ideally as an MP4 (H.264 + AAC).');
-          setUploadStatus('Processing failed. Replace the video with a new upload.');
-          return;
-        }
-        if (tries >= 120) {
-          setUploadStatus('Vimeo is still processing this video. You can close this window and check again later.');
-          return;
-        }
-        schedule(5000);
-      }
-      schedule(4500);
-    }
-
-    async function refreshStatus(showSpinner) {
-      if (!videoUid) { renderBox(null); return null; }
-      if (showSpinner) box.innerHTML = A.loading('Checking the video\u2026');
-      try {
-        var info = await LMS.callFn('admin-stream', { action: 'video-status', uid: videoUid });
-        lastInfo = info;
-        renderBox(info);
-        if (info.ready) finishReady(info);
-        else if (info.state !== 'error') startPoll(videoUid);
-        return info;
-      } catch (err) {
-        box.innerHTML = LMS.alertHtml('error', prettyError(err)) +
-          '<div class="btn-row" style="margin-top:.6rem"><button type="button" class="btn btn-ghost btn-sm" data-check-status>Try again</button></div>';
-        return null;
-      }
-    }
-
-    async function saveAttached(uid, info, oldUid) {
-      var dur = info && Number(info.duration_seconds) > 0
-        ? Math.round(Number(info.duration_seconds))
-        : (oldUid === uid ? Number(lesson.duration_seconds) || 0 : 0);
-      dur = Math.max(0, Math.min(86400, dur));
-      var upd = await sb().from('lessons').update({ video_uid: uid, duration_seconds: dur }).eq('id', lesson.id);
-      if (upd.error) throw upd.error;
-      lesson.video_uid = uid;
-      lesson.duration_seconds = dur;
-      videoUid = uid;
-      if (oldUid && oldUid !== uid) {
-        // The replaced video is no longer referenced by any lesson.
-        LMS.callFn('admin-stream', { action: 'delete-video', uid: oldUid }).catch(function () { /* best effort */ });
-      }
-      loadLessons();
-    }
-
-    async function attachWithRetry(uid) {
-      var lastErr = null;
-      for (var attempt = 0; attempt < 3; attempt++) {
-        try {
-          return await LMS.callFn('admin-stream', { action: 'attach-video', uid: uid });
-        } catch (err) {
-          lastErr = err;
-          var code = err && err.code;
-          if (code === 'video_not_found' || code === 'invalid_uid' || code === 'not_admin' || code === 'stream_not_configured') break;
-          if (attempt < 2) await A.wait(2000);
-        }
-      }
-      throw lastErr;
-    }
-
-    async function attachExisting(rawUid) {
-      var uid = parseVimeoIdInput(rawUid);
-      if (!uid) {
-        showAlert('error', 'Enter a valid Vimeo video ID or link (for example 123456789 or https://vimeo.com/123456789).');
+    function renderPreview() {
+      var id = parseYouTubeInput(urlInput.value);
+      if (!id) {
+        preview.classList.add('lms-hidden');
+        preview.innerHTML = '';
         return;
       }
+      preview.classList.remove('lms-hidden');
+      preview.innerHTML = '<div class="lms-video-preview">' +
+          '<img src="' + esc(youTubeThumb(id)) + '" alt="" onerror="this.remove()">' +
+          '<div class="lms-two-line"><strong>Detected YouTube video</strong><span class="is-mono">' + esc(id) + '</span><span>Press \u201c' + (videoId ? 'Replace video' : 'Attach video') + '\u201d to save it to this lesson.</span></div>' +
+        '</div>';
+    }
+
+    async function attachVideo() {
+      if (attachBusy) return;
       showAlert('', '');
-      attachExistingBtn.disabled = true;
-      var restore = LMS.setBusy(attachExistingBtn, true, 'Attaching\u2026');
+      var raw = urlInput.value.trim();
+      if (!raw) { showAlert('error', 'Paste a YouTube video link or 11-character video ID.'); urlInput.focus(); return; }
+      if (!parseYouTubeInput(raw)) {
+        showAlert('error', 'Enter a valid YouTube link (watch, youtu.be, shorts or live) or an 11-character video ID.');
+        urlInput.focus();
+        return;
+      }
+      attachBusy = true;
+      var restore = LMS.setBusy(attachBtn, true, 'Attaching\u2026');
       try {
-        var info = await LMS.callFn('admin-stream', { action: 'attach-video', uid: uid });
-        var oldUid = lesson.video_uid;
-        await saveAttached(uid, info, oldUid);
-        lastInfo = info;
-        renderBox(info);
-        showAlert('success', 'Video attached to this lesson.');
-        if (!info.ready && info.state !== 'error') startPoll(uid);
-        else if (info.ready) finishReady(info);
+        var info = await LMS.callFn('admin-stream', { action: 'attach-video', url: raw });
+        var id = info && info.video_uid ? String(info.video_uid) : '';
+        if (!YT_ID_RE.test(id)) throw new Error('The server did not return a valid YouTube video ID. Please try again.');
+        var upd = await sb().from('lessons').update({ video_uid: id }).eq('id', lesson.id);
+        if (upd.error) throw upd.error;
+        lesson.video_uid = id;
+        videoId = id;
+        urlInput.value = '';
+        preview.classList.add('lms-hidden');
+        preview.innerHTML = '';
+        attachBtn.textContent = 'Replace video';
+        renderBox();
+        showAlert('success', 'YouTube video attached to this lesson.');
+        LMS.toast('Video attached to \u201c' + lesson.title + '\u201d.', 'success');
+        loadLessons();
       } catch (err) {
         showAlert('error', prettyError(err));
       } finally {
+        attachBusy = false;
         restore();
-      }
-    }
-
-    async function handleUpload() {
-      if (uploading) return;
-      showAlert('', '');
-      var file = fileInput.files && fileInput.files[0];
-      if (!file) { showAlert('error', 'Choose a video file first.'); return; }
-      var typeOk = (file.type && file.type.indexOf('video/') === 0) || VIDEO_EXT_RE.test(file.name || '');
-      if (!typeOk) { showAlert('error', 'Please choose a video file (MP4, MOV, WebM, MKV or AVI).'); return; }
-      if (!file.size) { showAlert('error', 'That file is empty. Please choose another file.'); return; }
-      if (file.size > MAX_VIDEO_BYTES) { showAlert('error', 'Videos must be 2 GB or smaller. Split longer recordings into separate lessons.'); return; }
-
-      uploading = true;
-      uploadBtn.disabled = true;
-      fileInput.disabled = true;
-      stopPoll();
-      bar.classList.remove('lms-hidden');
-      setProgress(0, file.size, 'Starting upload\u2026');
-
-      try {
-        var init = await LMS.callFn('admin-stream', { action: 'create-upload', file_name: file.name, size_bytes: file.size, title: lesson.title });
-        if (!init || !init.upload_url || !init.video_uid) throw new Error('The server did not return an upload URL. Please try again.');
-        setProgress(0, file.size, 'Uploading ' + file.name + '\u2026');
-        await tusUpload(init.upload_url, file, init.chunk_size, function (sent, total) {
-          var pct = Math.round((sent / total) * 100);
-          setProgress(sent, total, pct >= 100 ? 'Upload complete. Attaching to the lesson\u2026' : 'Uploading \u2026 ' + pct + '% of ' + LMS.fileSize(total) + (modal.el.isConnected ? '' : ' (continues in the background)'));
-        });
-        setProgress(file.size, file.size, 'Upload complete. Attaching to the lesson\u2026');
-        var info = await attachWithRetry(init.video_uid);
-        var oldUid = lesson.video_uid;
-        await saveAttached(init.video_uid, info, oldUid);
-        lastInfo = info;
-        setProgress(file.size, file.size, info.ready ? 'Video uploaded and ready.' : 'Video uploaded. Vimeo is processing it now\u2026');
-        if (modal.el.isConnected) {
-          renderBox(info);
-          LMS.toast('Video uploaded and attached.', 'success');
-          if (!info.ready && info.state !== 'error') startPoll(init.video_uid);
-          else if (info.ready) finishReady(info);
-        } else {
-          LMS.toast('Video uploaded and attached to \u201c' + lesson.title + '\u201d.', 'success');
-        }
-      } catch (err) {
-        var msg = prettyError(err);
-        if (modal.el.isConnected) {
-          showAlert('error', msg);
-          setUploadStatus('Upload failed. ' + msg);
-        } else {
-          LMS.toast('Video upload failed: ' + msg, 'error');
-        }
-      } finally {
-        uploading = false;
-        uploadBtn.disabled = false;
-        fileInput.disabled = false;
-        fileInput.value = '';
       }
     }
 
     box.addEventListener('click', async function (e) {
       var t = e.target;
       if (!t || !t.closest) return;
-      if (t.closest('[data-check-status]')) {
-        showAlert('', '');
-        await refreshStatus(true);
-        return;
-      }
       var removeBtn = t.closest('[data-remove-video]');
-      if (removeBtn) {
-        if (!videoUid) return;
-        var okay = await LMS.confirmDialog({
-          title: 'Remove this video?',
-          message: 'The video will be detached from this lesson and deleted from Vimeo. Students will see the \u201cVideo coming soon\u201d placeholder until you upload another video.',
-          confirmText: 'Remove video',
-          danger: true
-        });
-        if (!okay) return;
-        stopPoll();
-        var restore = LMS.setBusy(removeBtn, true, 'Removing\u2026');
-        try {
-          await LMS.callFn('admin-stream', { action: 'delete-video', uid: videoUid });
-          var upd = await sb().from('lessons').update({ video_uid: null, duration_seconds: 0 }).eq('id', lesson.id);
-          if (upd.error) throw upd.error;
-          lesson.video_uid = null;
-          lesson.duration_seconds = 0;
-          videoUid = null;
-          lastInfo = null;
-          showAlert('success', 'Video removed.');
-          renderBox(null);
-          bar.classList.add('lms-hidden');
-          setUploadStatus('');
-          loadLessons();
-        } catch (err) {
-          restore();
-          showAlert('error', 'Could not remove the video: ' + prettyError(err));
-        }
-        return;
+      if (!removeBtn || !videoId) return;
+      var okay = await LMS.confirmDialog({
+        title: 'Remove this video?',
+        message: 'The video is detached from this lesson and students will see the \u201cVideo coming soon\u201d placeholder. The video itself stays on YouTube \u2013 delete it there if you no longer need it.',
+        confirmText: 'Remove video',
+        danger: true
+      });
+      if (!okay) return;
+      var restore = LMS.setBusy(removeBtn, true, 'Removing\u2026');
+      try {
+        var upd = await sb().from('lessons').update({ video_uid: null }).eq('id', lesson.id);
+        if (upd.error) throw upd.error;
+        lesson.video_uid = null;
+        videoId = null;
+        attachBtn.textContent = 'Attach video';
+        renderBox();
+        showAlert('success', 'Video removed from this lesson.');
+        loadLessons();
+      } catch (err) {
+        restore();
+        showAlert('error', 'Could not remove the video: ' + prettyError(err));
       }
     });
 
-    uploadBtn.addEventListener('click', handleUpload);
-    fileInput.addEventListener('change', function () {
-      var f = fileInput.files && fileInput.files[0];
-      if (!f) { setUploadStatus(''); return; }
-      showAlert('', '');
-      setUploadStatus('Selected: ' + f.name + ' \u00b7 ' + LMS.fileSize(f.size));
-    });
-    attachExistingBtn.addEventListener('click', function () { attachExisting(existingUidInput.value); });
-    existingUidInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); attachExisting(existingUidInput.value); }
+    attachBtn.addEventListener('click', attachVideo);
+    urlInput.addEventListener('input', renderPreview);
+    urlInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); attachVideo(); }
     });
 
-    // Initial state
-    if (!videoUid) {
-      renderBox(null);
-      setUploadStatus('');
-    } else {
-      refreshStatus(true);
-    }
-
-    // Stop polling when the modal is closed.
-    var observer = new MutationObserver(function () {
-      if (!modal.el.isConnected) {
-        stopPoll();
-        observer.disconnect();
-      }
-    });
-    observer.observe(document.body, { childList: true });
+    renderBox();
   }
 
   A.register('admin-lessons', async function initLessons() {
@@ -716,7 +436,7 @@
     lsCurrent = lsCourses.filter(function (c) { return c.slug === wanted; })[0] || lsCourses[0];
     A.updateUrlCourse(lsCurrent.slug);
 
-    view.innerHTML = A.pageHead('Admin \u00B7 Content', 'Lessons', 'Create lessons, arrange their order inside each chapter, and upload lesson videos to Vimeo.',
+    view.innerHTML = A.pageHead('Admin \u00B7 Content', 'Lessons', 'Create lessons, arrange their order inside each chapter, and attach YouTube lesson videos.',
         '<div class="btn-row"><a class="btn btn-ghost" href="/admin/chapters/?course=' + encodeURIComponent(lsCurrent.slug) + '">Manage chapters</a><button type="button" class="btn btn-primary" data-new-lesson>+ Add lesson</button></div>') +
       A.courseSelectorHtml(lsCourses, lsCurrent.id) +
       '<div data-lessons-body>' + A.loading('Loading lessons\u2026') + '</div>';
@@ -795,17 +515,12 @@
           var victim = findById(lsLessons, delBtn.getAttribute('data-delete-lesson'));
           if (!victim) return;
           var msg = '\u201C' + victim.title + '\u201D will be permanently deleted, together with its attached materials and every student\u2019s progress for it.';
-          if (victim.video_uid) msg += ' Its video will also be deleted from Vimeo.';
+          if (victim.video_uid) msg += ' Its YouTube video is not deleted from YouTube.';
           var okay = await LMS.confirmDialog({ title: 'Delete this lesson?', message: msg, confirmText: 'Delete lesson', danger: true });
           if (!okay) return;
           delBtn.disabled = true;
           var del = await sb().from('lessons').delete().eq('id', victim.id);
           if (del.error) { delBtn.disabled = false; LMS.toast('Could not delete the lesson: ' + prettyError(del.error), 'error'); return; }
-          if (victim.video_uid) {
-            LMS.callFn('admin-stream', { action: 'delete-video', uid: victim.video_uid }).catch(function () {
-              LMS.toast('The lesson was deleted, but its video could not be removed from Vimeo.', 'warn');
-            });
-          }
           LMS.toast('Lesson deleted.', 'success');
           loadLessons();
           return;
